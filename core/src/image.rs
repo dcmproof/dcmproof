@@ -1,0 +1,193 @@
+//! Reading a DICOM file and decoding its pixel data into a buffer that can be compared and fingerprinted.
+
+use std::borrow::Cow;
+use std::path::Path;
+
+use dicom_dictionary_std::tags;
+use dicom_pixeldata::{PixelDecoder, PixelRepresentation, PlanarConfiguration};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use crate::declaration;
+use crate::error::Error;
+use crate::pixels::{Geometry, SampleLayout};
+
+/// What dcmproof read from one file: its identity, how its pixels are described, what it declares about lossy
+/// compression, and the fingerprint of its decoded pixels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ImageSummary {
+    /// The path given to dcmproof.
+    pub path: String,
+    /// Media Storage SOP Instance UID (0002,0003).
+    pub sop_instance_uid: String,
+    /// Transfer Syntax UID (0002,0010).
+    pub transfer_syntax_uid: String,
+    /// Name of the transfer syntax, when dcmproof knows it.
+    pub transfer_syntax_name: Option<&'static str>,
+    /// Rows (0028,0010).
+    pub rows: u32,
+    /// Columns (0028,0011).
+    pub columns: u32,
+    /// Number of frames (0028,0008), 1 when absent.
+    pub frames: u32,
+    /// Samples per Pixel (0028,0002).
+    pub samples_per_pixel: u16,
+    /// Bits Allocated (0028,0100).
+    pub bits_allocated: u16,
+    /// Bits Stored (0028,0101).
+    pub bits_stored: u16,
+    /// Pixel Representation (0028,0103) is 1.
+    pub signed: bool,
+    /// Photometric Interpretation (0028,0004) of the decoded pixels.
+    pub photometric_interpretation: String,
+    /// Lossy Image Compression (0028,2110), when present.
+    pub lossy_image_compression: Option<String>,
+    /// SHA-256 of the decoded samples, in hexadecimal.
+    ///
+    /// The samples are hashed in the order frame, row, column, sample (color planes interleaved), each written as a
+    /// little-endian integer of Bits Allocated / 8 bytes, exactly as decoded. Two files with identical values and the
+    /// same Bits Allocated have the same fingerprint, whatever their transfer syntax.
+    pub pixel_sha256: String,
+}
+
+/// A file whose pixel data is decoded, interleaved and little-endian.
+pub(crate) struct DecodedImage {
+    pub summary: ImageSummary,
+    pub samples: Vec<u8>,
+    pub layout: SampleLayout,
+    pub total_samples: usize,
+}
+
+impl DecodedImage {
+    pub fn geometry(&self) -> Geometry {
+        Geometry {
+            rows: self.summary.rows,
+            columns: self.summary.columns,
+            samples_per_pixel: self.summary.samples_per_pixel,
+        }
+    }
+}
+
+/// Reads a DICOM file and decodes its pixel data.
+pub(crate) fn load(path: &Path) -> Result<DecodedImage, Error> {
+    let object =
+        dicom_object::open_file(path).map_err(|source| Error::Read { path: path.into(), source: source.into() })?;
+    let decoded =
+        object.decode_pixel_data().map_err(|source| Error::Decode { path: path.into(), source: source.into() })?;
+
+    let bits_allocated = decoded.bits_allocated();
+    if !matches!(bits_allocated, 8 | 16 | 32) {
+        return Err(Error::UnsupportedBitsAllocated { path: path.into(), bits_allocated });
+    }
+    let layout = SampleLayout {
+        bytes: usize::from(bits_allocated / 8),
+        bits_stored: decoded.bits_stored(),
+        signed: decoded.pixel_representation() == PixelRepresentation::Signed,
+    };
+    let rows = decoded.rows();
+    let columns = decoded.columns();
+    let frames = decoded.number_of_frames();
+    let samples_per_pixel = decoded.samples_per_pixel();
+    let total_samples = rows as usize * columns as usize * frames as usize * usize::from(samples_per_pixel);
+
+    let data = decoded.data();
+    if data.len() < total_samples * layout.bytes {
+        return Err(Error::InvalidPixelData {
+            path: path.into(),
+            reason: format!(
+                "{} bytes decoded, {} expected for {rows} x {columns} x {samples_per_pixel} samples x {frames} frames",
+                data.len(),
+                total_samples * layout.bytes
+            ),
+        });
+    }
+    let data = &data[..total_samples * layout.bytes];
+    let interleaved = match decoded.planar_configuration() {
+        PlanarConfiguration::PixelFirst if samples_per_pixel > 1 => {
+            Cow::Owned(interleave(data, rows as usize * columns as usize, usize::from(samples_per_pixel), layout.bytes))
+        }
+        _ => Cow::Borrowed(data),
+    };
+    let samples = to_little_endian(interleaved, layout.bytes);
+
+    let lossy_image_compression = object
+        .element_opt(tags::LOSSY_IMAGE_COMPRESSION)
+        .ok()
+        .flatten()
+        .and_then(|element| element.to_str().ok())
+        .map(|value| value.trim().to_owned());
+    let transfer_syntax_uid = object.meta().transfer_syntax().to_owned();
+
+    let summary = ImageSummary {
+        path: path.display().to_string(),
+        sop_instance_uid: object.meta().media_storage_sop_instance_uid().to_owned(),
+        transfer_syntax_name: declaration::transfer_syntax_name(&transfer_syntax_uid),
+        transfer_syntax_uid,
+        rows,
+        columns,
+        frames,
+        samples_per_pixel,
+        bits_allocated,
+        bits_stored: layout.bits_stored,
+        signed: layout.signed,
+        photometric_interpretation: decoded.photometric_interpretation().to_string(),
+        lossy_image_compression,
+        pixel_sha256: hex(&Sha256::digest(&samples)),
+    };
+    Ok(DecodedImage { summary, samples, layout, total_samples })
+}
+
+/// Turns color planes (all red, then all green, then all blue, for each frame) into interleaved pixels.
+fn interleave(data: &[u8], pixels_per_frame: usize, samples_per_pixel: usize, bytes: usize) -> Vec<u8> {
+    let frame_size = pixels_per_frame * samples_per_pixel * bytes;
+    let plane_size = pixels_per_frame * bytes;
+    let mut out = Vec::with_capacity(data.len());
+    for frame in data.chunks_exact(frame_size) {
+        for pixel in 0..pixels_per_frame {
+            for sample in 0..samples_per_pixel {
+                let start = sample * plane_size + pixel * bytes;
+                out.extend_from_slice(&frame[start..start + bytes]);
+            }
+        }
+    }
+    out
+}
+
+/// The decoder writes samples in the byte order of the machine; dcmproof compares and hashes them in little-endian.
+fn to_little_endian(data: Cow<'_, [u8]>, bytes: usize) -> Vec<u8> {
+    let mut data = data.into_owned();
+    if cfg!(target_endian = "big") && bytes > 1 {
+        for sample in data.chunks_exact_mut(bytes) {
+            sample.reverse();
+        }
+    }
+    data
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn color_planes_are_interleaved_frame_by_frame() {
+        // Two frames of two 8-bit RGB pixels, stored plane by plane (Planar Configuration 1).
+        let planar = [1, 2, 10, 20, 100, 200, 3, 4, 30, 40, 101, 201];
+        assert_eq!(interleave(&planar, 2, 3, 1), [1, 10, 100, 2, 20, 200, 3, 30, 101, 4, 40, 201]);
+    }
+
+    #[test]
+    fn interleaving_keeps_multi_byte_samples_whole() {
+        // One frame of two 16-bit RGB pixels.
+        let planar = [1, 0, 2, 0, 10, 0, 20, 0, 100, 0, 200, 0];
+        assert_eq!(interleave(&planar, 2, 3, 2), [1, 0, 10, 0, 100, 0, 2, 0, 20, 0, 200, 0]);
+    }
+
+    #[test]
+    fn hex_is_lowercase_and_zero_padded() {
+        assert_eq!(hex(&[0x00, 0x0f, 0xab]), "000fab");
+    }
+}

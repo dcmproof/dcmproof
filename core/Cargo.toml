@@ -1,0 +1,27 @@
+[package]
+name = "dcmproof"
+description = "Checks what a DICOM conversion did to the pixels: proves a lossless conversion, measures a lossy one."
+readme = "README.md"
+categories = ["multimedia::images", "science"]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+
+[dependencies]
+dicom-dictionary-std = "0.10.1"
+dicom-object = "0.10.1"
+# Default decoders only: native, deflate, RLE, JPEG. JPEG 2000 and HTJ2K are not enabled: the `openjp2` feature
+# (Rust port of OpenJPEG) frees a null pointer when a code block is released (openjp2 0.6.1, tcd.rs), which is
+# undefined behavior; see docs/architecture.md.
+dicom-pixeldata = "0.10.1"
+serde = { version = "1.0.229", features = ["derive"] }
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+dicom-test-files = "0.4.0"
+
+[lints]
+workspace = true

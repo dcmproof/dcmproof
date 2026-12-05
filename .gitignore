@@ -1,0 +1,11 @@
+/target/
+.DS_Store
+.env
+.env.*
+
+# DICOM files are never committed: they may hold patient data. Tests download public test files instead.
+*.dcm
+*.DCM
+
+# Local instructions for AI assistants, not part of the project
+CLAUDE.md

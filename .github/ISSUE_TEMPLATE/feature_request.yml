@@ -1,0 +1,21 @@
+name: Feature request
+description: A transfer syntax, a check, a report field or a command that dcmproof should support.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Need
+      description: What you are trying to verify, and in which context (migration, recompression, archive audit…).
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What dcmproof could do. For a rule of a standard, the part and section.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: How you do it today, with another tool or by hand.

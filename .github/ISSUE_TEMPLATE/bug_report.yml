@@ -1,0 +1,37 @@
+name: Bug report
+description: A wrong verdict, a file that cannot be read, or a behavior that does not match the documentation.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thank you for reporting. **Never attach a file holding real patient data**, even anonymized by hand. **Security vulnerabilities must not be reported here**, but [privately](https://github.com/dcmproof/dcmproof/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: dcmproof-cli 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Files
+      description: The transfer syntax of each file and the tool that produced the converted one. A public test file, or a synthetic one, when possible.
+      placeholder: "Original: pydicom/MR_small.dcm (Explicit VR Little Endian). Converted with DCMTK 3.6.9 dcmcrle."
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: The command you ran and its full output (or the JSON report).
+      render: console
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      description: The verdict you expected, and why (section of the standard, result of another tool).
+    validations:
+      required: true
