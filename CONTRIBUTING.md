@@ -19,9 +19,10 @@ A recent stable Rust toolchain (`rustup update stable`).
 | `cargo fmt` | Formats the code (`cargo fmt --check` only checks) |
 | `cargo clippy --all-targets -- -D warnings` | Lints the code and the tests |
 | `cargo doc --no-deps --open` | Builds and opens the API documentation |
+| `cargo llvm-cov --summary-only` | Runs the tests and prints their line coverage. Needs [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) and `rustup component add llvm-tools-preview` |
 | `cargo run -p dcmproof-cli -- compare a.dcm b.dcm` | Runs the command line |
 
-The CI runs `fmt --check`, `clippy -D warnings`, `test` and `doc` with warnings denied. Run them before opening a pull request.
+The CI runs `fmt --check`, `clippy -D warnings`, the tests with their line coverage, which must stay at 95 % or more, and `doc` with warnings denied. Run them before opening a pull request. A new rule comes with the tests that cover it.
 
 ## Workflow
 
