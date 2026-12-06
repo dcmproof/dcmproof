@@ -11,7 +11,8 @@ Exit codes:
   0  identical pixels
   1  error: a file could not be read or decoded
   2  invalid command line
-  3  declared loss: the values differ and the converted file declares a lossy compression
+  3  declared loss: the values differ and the converted file declares a lossy compression,
+     by Lossy Image Compression 01 or by a transfer syntax that is always lossy
   4  undeclared loss: the values differ and the converted file does not declare it
   5  incomparable: the two files do not hold the same image shape";
 
@@ -132,11 +133,18 @@ fn finding(finding: &Finding) -> String {
              ({})",
             converted_value.as_deref().unwrap_or("attribute absent")
         ),
+        Finding::LossyFlagMissing { converted_value } => format!(
+            "the image went through a transfer syntax that is always lossy, but the converted file does not declare it \
+             with Lossy Image Compression 01 ({})",
+            converted_value.as_deref().unwrap_or("attribute absent")
+        ),
         Finding::OriginalExceedsBitsStored { samples } => {
             format!("{samples} samples of the original need more bits than its Bits Stored")
         }
         Finding::ConvertedExceedsBitsStored { samples } => {
             format!("{samples} samples of the converted file need more bits than its Bits Stored")
         }
+        // A finding added to the library before this match is updated.
+        other => format!("{other:?}"),
     }
 }

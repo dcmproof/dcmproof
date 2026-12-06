@@ -33,14 +33,16 @@ pub enum Verdict {
         /// Number of samples compared.
         samples: u64,
     },
-    /// The values differ, and the converted file declares a lossy compression: Lossy Image Compression (0028,2110)
-    /// is "01" and its transfer syntax is not a lossless-only one.
+    /// The values differ, and the converted file declares a lossy compression: its transfer syntax is not a
+    /// lossless-only one, its Lossy Image Compression (0028,2110) is not "00", and either that attribute is "01" or
+    /// the transfer syntax is always lossy, like JPEG Baseline.
     DeclaredLoss {
         /// How the values differ.
         difference: Difference,
     },
-    /// The values differ, but the converted file does not declare a lossy compression. This is the case to catch
-    /// first: a conversion presented as lossless that is not.
+    /// The values differ, but the converted file does not declare a lossy compression: it presents itself as lossless
+    /// (lossless-only transfer syntax, or Lossy Image Compression "00"), or says nothing while its transfer syntax can
+    /// be lossless. This is the case to catch first: a conversion presented as lossless that is not.
     UndeclaredLoss {
         /// How the values differ.
         difference: Difference,
@@ -53,12 +55,23 @@ pub enum Verdict {
 }
 
 /// A problem found besides the verdict.
+///
+/// New findings may be added in a minor version: match them with a wildcard arm.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Finding {
     /// The original declares a lossy compression and the converted file no longer does. DICOM PS3.3, section
     /// C.7.6.1.1.5: once set to "01", Lossy Image Compression must not be reset.
     LossyFlagReset {
+        /// Lossy Image Compression of the converted file, if present.
+        converted_value: Option<String>,
+    },
+    /// The converted file uses a transfer syntax that is always lossy, or comes from an original that does, and its
+    /// Lossy Image Compression is not "01". DICOM PS3.3, section C.7.6.1.1.5: an image that has been subjected to
+    /// lossy compression is marked "01", and keeps the mark when it is later stored losslessly. Without it, a lossy
+    /// image recompressed losslessly looks as if it had never been degraded.
+    LossyFlagMissing {
         /// Lossy Image Compression of the converted file, if present.
         converted_value: Option<String>,
     },
@@ -90,10 +103,17 @@ pub fn compare_files(original: impl AsRef<Path>, converted: impl AsRef<Path>) ->
     let converted = image::load(converted.as_ref())?;
 
     let mut findings = Vec::new();
-    if declaration::declares_lossy(original.summary.lossy_image_compression.as_deref())
-        && !declaration::declares_lossy(converted.summary.lossy_image_compression.as_deref())
-    {
-        findings.push(Finding::LossyFlagReset { converted_value: converted.summary.lossy_image_compression.clone() });
+    let original_flag = original.summary.lossy_image_compression.as_deref();
+    let converted_flag = converted.summary.lossy_image_compression.as_deref();
+    if !declaration::declares_lossy(converted_flag) {
+        let converted_value = converted.summary.lossy_image_compression.clone();
+        if declaration::declares_lossy(original_flag) {
+            findings.push(Finding::LossyFlagReset { converted_value });
+        } else if declaration::is_lossy_only(&original.summary.transfer_syntax_uid)
+            || declaration::is_lossy_only(&converted.summary.transfer_syntax_uid)
+        {
+            findings.push(Finding::LossyFlagMissing { converted_value });
+        }
     }
 
     let verdict = match incomparable_reason(&original.summary, &converted.summary) {
@@ -115,7 +135,11 @@ pub fn compare_files(original: impl AsRef<Path>, converted: impl AsRef<Path>) ->
                 total,
             ) {
                 None => Verdict::Identical { samples: total as u64 },
-                Some(difference) if declares_loss(&converted.summary) => Verdict::DeclaredLoss { difference },
+                Some(difference)
+                    if declaration::declares_loss(&converted.summary.transfer_syntax_uid, converted_flag) =>
+                {
+                    Verdict::DeclaredLoss { difference }
+                }
                 Some(difference) => Verdict::UndeclaredLoss { difference },
             }
         }
@@ -128,13 +152,6 @@ pub fn compare_files(original: impl AsRef<Path>, converted: impl AsRef<Path>) ->
         verdict,
         findings,
     })
-}
-
-/// Whether the converted file declares the loss: Lossy Image Compression is "01" (DICOM PS3.3, section
-/// C.7.6.1.1.5), and its transfer syntax is not one that can only carry lossless data (DICOM PS3.5, section 10).
-fn declares_loss(converted: &ImageSummary) -> bool {
-    declaration::declares_lossy(converted.lossy_image_compression.as_deref())
-        && !declaration::is_lossless_only(&converted.transfer_syntax_uid)
 }
 
 /// Why two images cannot be compared sample by sample, if they cannot.
