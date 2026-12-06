@@ -39,7 +39,28 @@ Problems reported besides the verdict:
 
 ## Fingerprint
 
-`pixel_sha256` is the SHA-256 of the decoded samples, in the order frame, row, column, sample, each written as a little-endian integer of Bits Allocated / 8 bytes, exactly as decoded. Two files with identical values and the same Bits Allocated have the same fingerprint, whatever their transfer syntax. Kept in a report, it lets the converted file be checked again later, without the original.
+`pixel_fingerprint` summarizes exactly what the comparison looks at, so that a file can be checked again later, without the original: two images have the same fingerprint if and only if the comparison finds them identical, whatever their transfer syntax, Bits Allocated or Pixel Representation (barring a SHA-256 collision). It reads `v1:sha256:` followed by the 64 lowercase hexadecimal digits of a SHA-256. The version says how it was computed; a future format will get another version, and fingerprints kept in reports stay interpretable.
+
+The hashed bytes are a header, then the values. The header is ASCII, one line per field, each line ending with a line feed, and an empty line at the end:
+
+```text
+dcmproof-pixel-fingerprint-v1
+rows=512
+columns=512
+frames=1
+samples_per_pixel=1
+photometric_interpretation=11:MONOCHROME2
+values=i16le
+
+```
+
+- `rows`, `columns`, `frames`, `samples_per_pixel`: the decoded image, in decimal; `frames` is 1 when Number of Frames is absent.
+- `photometric_interpretation`: its length in bytes, a colon, then its value, so that the header cannot be read in two ways. MONOCHROME1 and MONOCHROME2 hold the same values and display them inverted (DICOM PS3.3, section C.7.6.3.1.2): they must not share a fingerprint.
+- `values`: how each value is written, the smallest little-endian integer type that holds every value of the image. `u8le`, `u16le`, `u32le` or `u64le` when no value is negative; `i8le`, `i16le`, `i32le` or `i64le` otherwise.
+
+The values follow, in the order frame, row, column, sample (color planes interleaved), as the comparison reads them: at the full width of Bits Allocated, sign-extended when Pixel Representation is 1. The type depends on the values only, so an 8-bit image and its 16-bit copy with the same values have the same fingerprint, while the same bytes read as signed and as unsigned do not. For the usual images (8-bit, 12 or 16-bit unsigned, 16-bit signed), the bytes hashed are the decoded samples themselves.
+
+For example, a 2 x 2 MONOCHROME2 image holding 0, 1000, 2000 and 4095 is hashed as the header above with `rows=2`, `columns=2` and `values=u16le`, followed by the eight bytes `00 00 e8 03 d0 07 ff 0f`; its fingerprint is `v1:sha256:823e447a5a84f8869ef2003f50f40c1b75744dc8075ee215a8e118379f734d13`.
 
 ## Decoders
 
@@ -51,9 +72,10 @@ JPEG 2000 and HTJ2K are **not enabled** in 0.1. dicom-rs decodes them through Op
 
 | Crate | Folder | Module | Holds |
 |---|---|---|---|
-| `dcmproof` | `core/` | `image` | Reading a file, decoding its pixel data, interleaving the color planes, the fingerprint, `ImageSummary` |
+| `dcmproof` | `core/` | `image` | Reading a file, decoding its pixel data, interleaving the color planes, `ImageSummary` |
 | | | `pixels` | Sample values at full width, the comparison, `Difference`, the Bits Stored check |
 | | | `declaration` | Transfer syntaxes known by name, the lossless-only ones, Lossy Image Compression |
+| | | `fingerprint` | The pixel fingerprint and its format |
 | | | `report` | `compare_files`, `Report`, `Verdict`, `Finding` |
 | | | `error` | `Error` |
 | `dcmproof-cli` | `cli/` | `main` | The `dcmproof` command: arguments, text and JSON output, exit codes |

@@ -17,6 +17,7 @@
 
 mod declaration;
 mod error;
+mod fingerprint;
 mod image;
 mod pixels;
 mod report;
