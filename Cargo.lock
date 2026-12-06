@@ -460,6 +460,7 @@ dependencies = [
  "dicom-object",
  "dicom-pixeldata",
  "dicom-test-files",
+ "dicom-transfer-syntax-registry",
  "serde",
  "sha2 0.11.3",
  "thiserror",

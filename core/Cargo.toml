@@ -23,6 +23,7 @@ thiserror = "2.0.21"
 [dev-dependencies]
 dicom-core = "0.10.1"
 dicom-test-files = "0.4.0"
+dicom-transfer-syntax-registry = "0.10.1"
 
 [lints]
 workspace = true

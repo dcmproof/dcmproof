@@ -19,9 +19,19 @@ Comparing decoded values, rather than bytes, is what makes the comparison indepe
 | Verdict | Rule | Exit code |
 |---|---|---|
 | `identical` | Every sample has the same value | 0 |
-| `declared_loss` | Values differ; the converted file has Lossy Image Compression (0028,2110) = "01" (DICOM PS3.3, section C.7.6.1.1.5) and a transfer syntax that is not lossless-only (DICOM PS3.5, section 10) | 3 |
-| `undeclared_loss` | Values differ, and the converted file does not declare it | 4 |
+| `declared_loss` | Values differ, and the converted file declares a lossy compression: its transfer syntax is not lossless-only, its Lossy Image Compression (0028,2110) is not "00", and either that attribute is "01" (DICOM PS3.3, section C.7.6.1.1.5) or the transfer syntax is always lossy | 3 |
+| `undeclared_loss` | Values differ, and the converted file does not declare it: it presents itself as lossless, or says nothing while its transfer syntax can be lossless | 4 |
 | `incomparable` | The two images do not have the same shape | 5 |
+
+What a transfer syntax says about the loss of information decides between the two:
+
+| Transfer syntax | Examples | A difference is declared when |
+|---|---|---|
+| Lossless-only (DICOM PS3.5, section 10) | Native encodings, RLE Lossless, JPEG Lossless, JPEG-LS Lossless, JPEG 2000 and HTJ2K "Lossless Only", JPEG XL Lossless | Never: the file presents itself as lossless |
+| Always lossy, as its name in DICOM PS3.6, table A-1, says | JPEG Baseline (Process 1), JPEG Extended (Process 2 & 4), JPEG-LS Lossy (Near-Lossless) | Lossy Image Compression is "01" or absent; the absence is reported as `lossy_flag_missing` |
+| Either, depending on how the data was encoded | JPEG 2000, HTJ2K, JPEG XL | Lossy Image Compression is "01" |
+
+Lossy Image Compression "00" says that the image has not been subjected to lossy compression: a file that says so and whose values differ is an undeclared loss, whatever its transfer syntax.
 
 A difference comes with its size: number of differing samples, largest and mean absolute difference, PSNR (the peak being the largest value Bits Stored of the original can hold) and the first differing sample.
 
@@ -34,6 +44,7 @@ Problems reported besides the verdict:
 | Finding | Meaning |
 |---|---|
 | `lossy_flag_reset` | The original has Lossy Image Compression "01" and the converted file does not. Once set to "01", the value must not be reset (DICOM PS3.3, section C.7.6.1.1.5) |
+| `lossy_flag_missing` | The converted file uses a transfer syntax that is always lossy, or comes from an original that does, and its Lossy Image Compression is not "01". An image that has been lossy compressed keeps the mark when it is later stored losslessly (DICOM PS3.3, section C.7.6.1.1.5); without it, a lossy image recompressed losslessly looks as if it had never been degraded |
 | `original_exceeds_bits_stored` | Samples of the original need more bits than its Bits Stored announces. A converter that trusts Bits Stored loses them |
 | `converted_exceeds_bits_stored` | The same, for the converted file |
 
