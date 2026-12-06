@@ -21,6 +21,7 @@ sha2 = "0.11.3"
 thiserror = "2.0.21"
 
 [dev-dependencies]
+dicom-core = "0.10.1"
 dicom-test-files = "0.4.0"
 
 [lints]

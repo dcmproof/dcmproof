@@ -7,9 +7,10 @@ How dcmproof compares two files, what its verdicts mean, and why the code is org
 dcmproof answers one question: **what did the conversion do to the pixels, and does the converted file declare it?** A lossless conversion is the case where the answer is "nothing".
 
 1. Both files are read with [dicom-object](https://crates.io/crates/dicom-object) and their pixel data decoded with [dicom-pixeldata](https://crates.io/crates/dicom-pixeldata), without any LUT, rescale or color transformation.
-2. The decoded samples are put in one order, frame, row, column, sample (color planes interleaved when Planar Configuration is 1), little-endian.
-3. If the two images do not have the same rows, columns, frames, samples per pixel and photometric interpretation, the verdict is **incomparable**.
-4. Otherwise the samples are compared one to one, as integers at the full width of Bits Allocated, sign-extended when Pixel Representation is 1. They are **not masked to Bits Stored**: bits above Bits Stored that a converter drops are a loss, and must be seen as one (DICOM PS3.5, section 8.1.1).
+2. A file whose attributes cannot describe an image is refused with an error, never compared: an image that holds no sample (Rows, Columns or Number of Frames is 0), dimensions whose product is too large to address, or Bits Stored outside 1 to Bits Allocated (DICOM PS3.5, section 8.1.1). Comparing no sample would prove nothing.
+3. The decoded samples are put in one order, frame, row, column, sample (color planes interleaved when Planar Configuration is 1), little-endian.
+4. If the two images do not have the same rows, columns, frames, samples per pixel and photometric interpretation, the verdict is **incomparable**.
+5. Otherwise the samples are compared one to one, as integers at the full width of Bits Allocated, sign-extended when Pixel Representation is 1. They are **not masked to Bits Stored**: bits above Bits Stored that a converter drops are a loss, and must be seen as one (DICOM PS3.5, section 8.1.1).
 
 Comparing decoded values, rather than bytes, is what makes the comparison independent of the transfer syntax: a big-endian file and its little-endian copy hold different bytes and identical values.
 

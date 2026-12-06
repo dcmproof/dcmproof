@@ -9,6 +9,7 @@ type Source = Box<dyn std::error::Error + Send + Sync>;
 ///
 /// A difference between the pixels is not an error: it is a [`Verdict`](crate::Verdict).
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// The file is not a readable DICOM file.
     #[error("cannot read the DICOM file {path}: {source}")]
@@ -28,6 +29,16 @@ pub enum Error {
         /// The underlying error.
         #[source]
         source: Source,
+    },
+
+    /// The attributes that describe the pixels cannot hold an image: no sample, dimensions too large to address, or
+    /// Bits Stored outside 1 to Bits Allocated (DICOM PS3.5, section 8.1.1).
+    #[error("invalid image attributes in {path}: {reason}")]
+    InvalidAttributes {
+        /// The file.
+        path: PathBuf,
+        /// What is invalid.
+        reason: String,
     },
 
     /// The decoded pixel data does not match what the attributes of the file announce.

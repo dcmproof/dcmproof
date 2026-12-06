@@ -34,6 +34,8 @@ impl SampleLayout {
     }
 
     /// Whether a value needs more bits than Bits Stored announces (DICOM PS3.5, section 8.1.1).
+    ///
+    /// Bits Stored is at least 1: images with Bits Stored 0 are refused when they are loaded.
     pub fn exceeds_bits_stored(&self, value: i64) -> bool {
         let stored = u32::from(self.bits_stored);
         if stored >= 63 || stored as usize >= self.bytes * 8 {

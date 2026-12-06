@@ -83,7 +83,8 @@ pub enum Finding {
 /// # Errors
 ///
 /// Returns an [`Error`] when a file is not a readable DICOM file, when its pixel data cannot be decoded (no decoder
-/// for its transfer syntax, corrupted data), or when its sample size is not supported.
+/// for its transfer syntax, corrupted data), when its attributes cannot describe an image (no sample, Bits Stored
+/// out of range), or when its sample size is not supported.
 pub fn compare_files(original: impl AsRef<Path>, converted: impl AsRef<Path>) -> Result<Report, Error> {
     let original = image::load(original.as_ref())?;
     let converted = image::load(converted.as_ref())?;
