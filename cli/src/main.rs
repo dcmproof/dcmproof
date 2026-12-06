@@ -52,11 +52,23 @@ fn main() -> ExitCode {
                 ExitCode::from(exit_code(&report.verdict))
             }
             Err(error) => {
-                eprintln!("error: {error}");
+                eprint!("{}", error_text(&error));
                 ExitCode::from(1)
             }
         },
     }
+}
+
+/// The error, then each of its causes on its own line. The message of a dcmproof error already ends with its direct
+/// cause; the deeper causes say why, for example which feature of the file the decoder does not support.
+fn error_text(error: &dcmproof::Error) -> String {
+    let mut out = format!("error: {error}\n");
+    let mut cause = std::error::Error::source(error).and_then(std::error::Error::source);
+    while let Some(current) = cause {
+        out.push_str(&format!("  caused by: {current}\n"));
+        cause = current.source();
+    }
+    out
 }
 
 fn exit_code(verdict: &Verdict) -> u8 {
