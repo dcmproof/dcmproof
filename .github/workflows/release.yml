@@ -1,0 +1,101 @@
+# Publishes a release from a version tag such as v0.2.0: checks that the tag matches the workspace version and runs
+# the checks of the CI, publishes on crates.io the crates whose version is not there yet, once a maintainer approves
+# the `release` environment, then creates the GitHub release. See docs/releasing.md.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+permissions:
+  contents: read
+
+# One release at a time, never cancelled halfway through a publication.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - name: The tag matches the workspace version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.name == "dcmproof") | .version')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match the workspace version $version"
+            exit 1
+          fi
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo doc --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+      # Builds the crates from their packaged sources, as crates.io will receive them.
+      - run: cargo package --workspace --locked
+
+  # The only job that can publish. The `release` environment waits for a maintainer's approval, and crates.io accepts
+  # a Trusted Publishing token from this workflow in this environment only.
+  publish:
+    name: Publish on crates.io
+    needs: check
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write # Trusted Publishing on crates.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # A version already on crates.io is skipped: 0.1.0 is published by hand, because crates.io accepts Trusted
+      # Publishing only for a crate that already exists. The library comes first, the command line depends on it.
+      - name: Crates to publish
+        id: plan
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          crates=""
+          for crate in dcmproof dcmproof-cli; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' \
+              -A 'dcmproof release workflow (https://github.com/dcmproof/dcmproof)' \
+              "https://crates.io/api/v1/crates/$crate/$version")
+            case "$status" in
+              200) echo "$crate $version is already on crates.io" ;;
+              404) crates="$crates $crate" ;;
+              *) echo "::error::crates.io answered $status for $crate $version"; exit 1 ;;
+            esac
+          done
+          echo "crates=$crates" >> "$GITHUB_OUTPUT"
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        if: steps.plan.outputs.crates != ''
+        id: auth
+      - name: Publish
+        if: steps.plan.outputs.crates != ''
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          CRATES: ${{ steps.plan.outputs.crates }}
+        run: |
+          for crate in $CRATES; do
+            cargo publish -p "$crate" --locked
+          done
+
+  github-release:
+    name: GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # creates the release of the tag
+    steps:
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
