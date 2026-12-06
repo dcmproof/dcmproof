@@ -42,6 +42,8 @@ The crates `dcmproof` and `dcmproof-cli` share one version, in the workspace `Ca
 
 A change of verdict rule is always called out in the release notes: a report produced by an older version must stay interpretable.
 
+Releases are published from a tag by a workflow that a maintainer approves: see [docs/releasing.md](docs/releasing.md).
+
 ## Code conventions
 
 ### Where the code goes
