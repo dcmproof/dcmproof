@@ -36,3 +36,10 @@ fn readme_lossy_example() {
     assert_eq!(stdout, readme_output("dcmproof compare SC_rgb.dcm SC_rgb_jpeg_dcmtk.dcm"));
     assert_eq!(code, 3);
 }
+
+#[test]
+fn readme_undeclared_loss_example() {
+    let (stdout, code) = run("SC_rgb_jpeg_dcmtk.dcm", "SC_rgb.dcm");
+    assert_eq!(stdout, readme_output("dcmproof compare SC_rgb_jpeg_dcmtk.dcm SC_rgb.dcm"));
+    assert_eq!(code, 4);
+}
