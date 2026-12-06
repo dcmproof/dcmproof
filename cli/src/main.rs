@@ -94,7 +94,7 @@ fn image(label: &str, summary: &ImageSummary) -> String {
     };
     format!(
         "{label}  {}\n           {syntax}, {} x {}, {frames}, {} {}, {} bits allocated, {} stored, {sign}{lossy}\n           \
-         pixels SHA-256 {}\n",
+         pixel fingerprint {}\n",
         summary.path,
         summary.columns,
         summary.rows,
@@ -102,7 +102,7 @@ fn image(label: &str, summary: &ImageSummary) -> String {
         summary.photometric_interpretation,
         summary.bits_allocated,
         summary.bits_stored,
-        summary.pixel_sha256,
+        summary.pixel_fingerprint,
     )
 }
 

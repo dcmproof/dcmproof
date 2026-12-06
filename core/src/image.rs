@@ -3,14 +3,13 @@
 use std::borrow::Cow;
 use std::path::Path;
 
+use crate::declaration;
+use crate::error::Error;
+use crate::fingerprint::{self, Shape};
+use crate::pixels::{Geometry, SampleLayout};
 use dicom_dictionary_std::tags;
 use dicom_pixeldata::{PixelDecoder, PixelRepresentation, PlanarConfiguration};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
-
-use crate::declaration;
-use crate::error::Error;
-use crate::pixels::{Geometry, SampleLayout};
 
 /// What dcmproof read from one file: its identity, how its pixels are described, what it declares about lossy
 /// compression, and the fingerprint of its decoded pixels.
@@ -42,12 +41,13 @@ pub struct ImageSummary {
     pub photometric_interpretation: String,
     /// Lossy Image Compression (0028,2110), when present.
     pub lossy_image_compression: Option<String>,
-    /// SHA-256 of the decoded samples, in hexadecimal.
+    /// Fingerprint of the decoded pixels: `v1:sha256:` followed by 64 hexadecimal digits.
     ///
-    /// The samples are hashed in the order frame, row, column, sample (color planes interleaved), each written as a
-    /// little-endian integer of Bits Allocated / 8 bytes, exactly as decoded. Two files with identical values and the
-    /// same Bits Allocated have the same fingerprint, whatever their transfer syntax.
-    pub pixel_sha256: String,
+    /// It is the SHA-256 of what the comparison looks at: the shape of the image, its photometric interpretation and
+    /// its values. Two images have the same fingerprint if and only if the comparison finds them identical, whatever
+    /// their transfer syntax, Bits Allocated or Pixel Representation. Kept in a report, it lets a file be checked
+    /// again later without the original. The format is described in `docs/architecture.md`.
+    pub pixel_fingerprint: String,
 }
 
 /// A file whose pixel data is decoded, interleaved and little-endian.
@@ -137,6 +137,13 @@ pub(crate) fn load(path: &Path) -> Result<DecodedImage, Error> {
         .map(|value| value.trim().to_owned());
     let transfer_syntax_uid = object.meta().transfer_syntax().to_owned();
 
+    let photometric_interpretation = decoded.photometric_interpretation().to_string();
+    let pixel_fingerprint = fingerprint::fingerprint(
+        &Shape { rows, columns, frames, samples_per_pixel, photometric_interpretation: &photometric_interpretation },
+        &samples,
+        layout,
+        total_samples,
+    );
     let summary = ImageSummary {
         path: path.display().to_string(),
         sop_instance_uid: object.meta().media_storage_sop_instance_uid().to_owned(),
@@ -149,9 +156,9 @@ pub(crate) fn load(path: &Path) -> Result<DecodedImage, Error> {
         bits_allocated,
         bits_stored: layout.bits_stored,
         signed: layout.signed,
-        photometric_interpretation: decoded.photometric_interpretation().to_string(),
+        photometric_interpretation,
         lossy_image_compression,
-        pixel_sha256: hex(&Sha256::digest(&samples)),
+        pixel_fingerprint,
     };
     Ok(DecodedImage { summary, samples, layout, total_samples })
 }
@@ -186,10 +193,6 @@ fn to_little_endian(data: Cow<'_, [u8]>, bytes: usize) -> Vec<u8> {
     data
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,10 +209,5 @@ mod tests {
         // One frame of two 16-bit RGB pixels.
         let planar = [1, 0, 2, 0, 10, 0, 20, 0, 100, 0, 200, 0];
         assert_eq!(interleave(&planar, 2, 3, 2), [1, 0, 10, 0, 100, 0, 2, 0, 20, 0, 200, 0]);
-    }
-
-    #[test]
-    fn hex_is_lowercase_and_zero_padded() {
-        assert_eq!(hex(&[0x00, 0x0f, 0xab]), "000fab");
     }
 }

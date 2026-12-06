@@ -70,8 +70,9 @@ fn rle_with_32_bit_samples_is_not_decoded_yet() {
 #[test]
 fn identical_files_have_the_same_pixel_fingerprint() {
     let report = compare_files(path("pydicom/MR_small.dcm"), path("pydicom/MR_small_RLE.dcm")).unwrap();
-    assert_eq!(report.original.pixel_sha256, report.converted.pixel_sha256);
-    assert_eq!(report.original.pixel_sha256.len(), 64);
+    assert_eq!(report.original.pixel_fingerprint, report.converted.pixel_fingerprint);
+    assert!(report.original.pixel_fingerprint.starts_with("v1:sha256:"), "{}", report.original.pixel_fingerprint);
+    assert_eq!(report.original.pixel_fingerprint.len(), "v1:sha256:".len() + 64);
 }
 
 #[test]

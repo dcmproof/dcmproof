@@ -51,7 +51,7 @@ A change of verdict rule is always called out in the release notes: a report pro
 | `dcmproof` | `core/` | The library: reading, decoding, comparing, reporting |
 | `dcmproof-cli` | `cli/` | The `dcmproof` command: arguments, text output, exit codes. It holds no rule |
 
-Inside `core/src`, one module per concept, named after it: `image` (reading and decoding a file), `pixels` (sample values and their comparison), `declaration` (what a file declares about lossy compression), `report` (the verdict and the findings), `error`. When a concept grows, it becomes a folder of the same name. The table is kept up to date in [docs/architecture.md](docs/architecture.md#source-layout).
+Inside `core/src`, one module per concept, named after it: `image` (reading and decoding a file), `pixels` (sample values and their comparison), `declaration` (what a file declares about lossy compression), `fingerprint` (the pixel fingerprint), `report` (the verdict and the findings), `error`. When a concept grows, it becomes a folder of the same name. The table is kept up to date in [docs/architecture.md](docs/architecture.md#source-layout).
 
 ### Rules
 
