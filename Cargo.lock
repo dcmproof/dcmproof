@@ -455,6 +455,7 @@ dependencies = [
 name = "dcmproof"
 version = "0.1.0"
 dependencies = [
+ "dicom-core",
  "dicom-dictionary-std",
  "dicom-object",
  "dicom-pixeldata",

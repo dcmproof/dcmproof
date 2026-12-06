@@ -79,29 +79,48 @@ pub(crate) fn load(path: &Path) -> Result<DecodedImage, Error> {
     if !matches!(bits_allocated, 8 | 16 | 32) {
         return Err(Error::UnsupportedBitsAllocated { path: path.into(), bits_allocated });
     }
+    // DICOM PS3.5, section 8.1.1: "Bits Stored (0028,0101) shall never be larger than Bits Allocated (0028,0100)".
+    // Bits Stored 0 leaves no bit for the values.
+    let bits_stored = decoded.bits_stored();
+    if bits_stored == 0 || bits_stored > bits_allocated {
+        return Err(Error::InvalidAttributes {
+            path: path.into(),
+            reason: format!("Bits Stored {bits_stored} is not between 1 and Bits Allocated {bits_allocated}"),
+        });
+    }
     let layout = SampleLayout {
         bytes: usize::from(bits_allocated / 8),
-        bits_stored: decoded.bits_stored(),
+        bits_stored,
         signed: decoded.pixel_representation() == PixelRepresentation::Signed,
     };
     let rows = decoded.rows();
     let columns = decoded.columns();
     let frames = decoded.number_of_frames();
     let samples_per_pixel = decoded.samples_per_pixel();
-    let total_samples = rows as usize * columns as usize * frames as usize * usize::from(samples_per_pixel);
-
-    let data = decoded.data();
-    if data.len() < total_samples * layout.bytes {
-        return Err(Error::InvalidPixelData {
+    let shape = format!("{rows} rows x {columns} columns x {frames} frames x {samples_per_pixel} samples per pixel");
+    // The attributes come from the file: their product can overflow, and wrapping around to a small number would
+    // compare a few samples, or none, and call the images identical.
+    let (total_samples, total_bytes) = [columns as usize, frames as usize, usize::from(samples_per_pixel)]
+        .into_iter()
+        .try_fold(rows as usize, usize::checked_mul)
+        .and_then(|samples| Some((samples, samples.checked_mul(layout.bytes)?)))
+        .ok_or_else(|| Error::InvalidAttributes { path: path.into(), reason: format!("{shape} is too large") })?;
+    // Comparing no sample proves nothing.
+    if total_samples == 0 {
+        return Err(Error::InvalidAttributes {
             path: path.into(),
-            reason: format!(
-                "{} bytes decoded, {} expected for {rows} x {columns} x {samples_per_pixel} samples x {frames} frames",
-                data.len(),
-                total_samples * layout.bytes
-            ),
+            reason: format!("{shape}: the image holds no sample"),
         });
     }
-    let data = &data[..total_samples * layout.bytes];
+
+    let data = decoded.data();
+    if data.len() < total_bytes {
+        return Err(Error::InvalidPixelData {
+            path: path.into(),
+            reason: format!("{} bytes decoded, {total_bytes} expected for {shape}", data.len()),
+        });
+    }
+    let data = &data[..total_bytes];
     let interleaved = match decoded.planar_configuration() {
         PlanarConfiguration::PixelFirst if samples_per_pixel > 1 => {
             Cow::Owned(interleave(data, rows as usize * columns as usize, usize::from(samples_per_pixel), layout.bytes))
@@ -138,6 +157,9 @@ pub(crate) fn load(path: &Path) -> Result<DecodedImage, Error> {
 }
 
 /// Turns color planes (all red, then all green, then all blue, for each frame) into interleaved pixels.
+///
+/// The frame size is not 0: `load` refuses an image that holds no sample, and its product of dimensions cannot
+/// overflow.
 fn interleave(data: &[u8], pixels_per_frame: usize, samples_per_pixel: usize, bytes: usize) -> Vec<u8> {
     let frame_size = pixels_per_frame * samples_per_pixel * bytes;
     let plane_size = pixels_per_frame * bytes;
